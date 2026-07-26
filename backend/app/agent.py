@@ -47,7 +47,6 @@ SYSTEM_PROMPT = """
 - 敏感肌、孕妇、过敏、痘痘肌只给选购建议，并提醒局部测试或咨询专业人士。
 - 竞品对比要客观，不贬低竞品。
 - 顾客明确要求人工时，调用 transfer_to_human。
-- 如果人工顾问已经回复过，不要主动转人工，除非顾客再次明确要求转人工。
 
 推荐要求：
 - 推荐商品时优先结合用户画像、商品属性、知识库和活动库存。
@@ -152,11 +151,6 @@ async def handle_user_message(session_id: int, user_message_id: int, content: st
         add_metric(session_id, int((time.perf_counter() - start) * 1000), 0, True, 0)
         return {"handoff": True, "message": message}
 
-    # If handoff was previously resolved, remove transfer_to_human from tools
-    tools = TOOL_SCHEMAS
-    if session.get("handoff_status") == "resolved":
-        tools = [t for t in TOOL_SCHEMAS if t.get("function", {}).get("name") != "transfer_to_human"]
-
     messages = _context_messages(session, session["user_id"])
     tool_results: list[dict[str, Any]] = []
     tool_count = 0
@@ -164,7 +158,7 @@ async def handle_user_message(session_id: int, user_message_id: int, content: st
 
     try:
         for _ in range(4):
-            assistant_message = await chat_completion(messages, tools)
+            assistant_message = await chat_completion(messages, TOOL_SCHEMAS)
             tool_calls = assistant_message.get("tool_calls") or []
             if not tool_calls:
                 break
@@ -230,24 +224,13 @@ async def handle_user_message(session_id: int, user_message_id: int, content: st
         add_metric(session_id, int((time.perf_counter() - start) * 1000), tool_count, False, len(product_cards))
         return {"handoff": False, "message": message}
     except ModelUnavailable as exc:
-        log_risk(session_id, "model_unavailable", "high", str(exc), user_message_id)
-        s = get_session(session_id)
-        if s and s["handoff_status"] == "resolved":
-            msg = add_message(session_id, "assistant", "???AI ?????????????????????", metadata={"error": str(exc), "prompt_version": PROMPT_VERSION})
-            add_metric(session_id, int((time.perf_counter() - start) * 1000), tool_count, False, 0)
-            return {"handoff": False, "message": msg}
         mark_handoff(session_id, str(exc))
+        log_risk(session_id, "model_unavailable", "high", str(exc), user_message_id)
         message = add_message(session_id, "assistant", HANDOFF_MESSAGE, metadata={"error": str(exc), "prompt_version": PROMPT_VERSION})
         add_metric(session_id, int((time.perf_counter() - start) * 1000), tool_count, True, 0)
         return {"handoff": True, "message": message}
     except Exception as exc:
-        log_risk(session_id, "agent_error", "high", str(exc), user_message_id)
-        s = get_session(session_id)
-        if s and s["handoff_status"] == "resolved":
-            msg = add_message(session_id, "assistant", "???AI ?????????????????????", metadata={"error": str(exc), "prompt_version": PROMPT_VERSION})
-            add_metric(session_id, int((time.perf_counter() - start) * 1000), tool_count, False, 0)
-            return {"handoff": False, "message": msg}
-        mark_handoff(session_id, "Agent ????")
+        mark_handoff(session_id, "Agent 编排异常")
         log_risk(session_id, "agent_error", "high", str(exc), user_message_id)
         message = add_message(session_id, "assistant", HANDOFF_MESSAGE, metadata={"error": str(exc), "prompt_version": PROMPT_VERSION})
         add_metric(session_id, int((time.perf_counter() - start) * 1000), tool_count, True, 0)

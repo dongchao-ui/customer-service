@@ -38,7 +38,6 @@ _SYSTEM_PROMPT = """\u4f60\u662f\u4e00\u4e2a\u54c1\u724c\u5728\u7ebf\u7f8e\u5986
 - \u4e0d\u505a\u533b\u7597\u8bca\u65ad\u3002
 - \u654f\u611f\u808c\u3001\u5b55\u5987\u3001\u8fc7\u654f\u3001\u75d8\u75d8\u808c\u53ea\u7ed9\u9009\u8d2d\u5efa\u8bae\u3002
 - \u7ade\u54c1\u5bf9\u6bd4\u8981\u5ba2\u89c2\uff0c\u4e0d\u8d2c\u4f4e\u7ade\u54c1\u3002
-- \u5982\u679c\u4eba\u5de5\u987e\u95ee\u5df2\u7ecf\u56de\u590d\u8fc7\uff0c\u4e0d\u8981\u4e3b\u52a8\u8f6c\u4eba\u5de5\uff0c\u9664\u975e\u987e\u5ba2\u518d\u6b21\u660e\u786e\u8981\u6c42\u8f6c\u4eba\u5de5\u3002
 
 \u63a8\u8350\u8981\u6c42\uff1a
 - \u63a8\u8350\u5546\u54c1\u65f6\u4f18\u5148\u7ed3\u5408\u7528\u6237\u753b\u50cf\u3001\u5546\u54c1\u5c5e\u6027\u3001\u77e5\u8bc6\u5e93\u548c\u6d3b\u52a8\u5e93\u5b58\u3002
@@ -93,13 +92,7 @@ def _load_context(state: AgentState) -> AgentState:
 
 async def _call_model(state: AgentState) -> AgentState:
     try:
-        # If handoff was previously resolved, remove transfer_to_human from tools
-        tools = TOOL_SCHEMAS
-        if state.get("handoff_reason") or state.get("handoff"):
-            pass
-        elif any(m.get("role") == "assistant" and "[????]" in (m.get("content") or "") for m in state.get("messages", [])):
-            tools = [t for t in TOOL_SCHEMAS if t.get("function", {}).get("name") != "transfer_to_human"]
-        response = await chat_completion(state["messages"], tools)
+        response = await chat_completion(state["messages"], TOOL_SCHEMAS)
         state["messages"].append(response)
         for tc in (response.get("tool_calls") or []):
             if tc.get("function", {}).get("name") == "transfer_to_human":
@@ -110,22 +103,120 @@ async def _call_model(state: AgentState) -> AgentState:
                 return state
         return state
     except ModelUnavailable as exc:
-        log_risk(session_id, "model_unavailable", "high", str(exc), user_message_id)
-        current = get_session(session_id)
-        if current and current["handoff_status"] == "resolved":
-            msg = add_message(session_id, "assistant", "???AI ?????????????????????", metadata={"error": str(exc), "prompt_version": PROMPT_VERSION})
-            add_metric(session_id, int((time.perf_counter() - start) * 1000), 0, False, 0)
-            return {"handoff": False, "message": msg}
+        mark_handoff(state["session_id"], str(exc))
+        log_risk(state["session_id"], "model_unavailable", "high", str(exc), state.get("user_message_id"))
+        state["handoff"] = True
+        state["handoff_reason"] = str(exc)
+        return state
+
+
+async def _execute_tools(state: AgentState) -> AgentState:
+    last = state["messages"][-1]
+    calls = last.get("tool_calls") or []
+    if not calls:
+        return state
+    async def run(tc: dict) -> dict:
+        fn = tc.get("function", {})
+        name = fn.get("name", "")
+        raw = fn.get("arguments", "{}")
+        args = json.loads(raw) if isinstance(raw, str) else {}
+        result = await asyncio.to_thread(execute_tool, state["session_id"], name, args)
+        state["tool_results"].append({"tool": name, "result": result, "arguments": args})
+        return {"role": "tool", "tool_call_id": tc.get("id", ""), "content": json.dumps(result, ensure_ascii=False)}
+    state["messages"].extend(await asyncio.gather(*[run(tc) for tc in calls]))
+    return state
+
+
+def _should_continue(state: AgentState) -> Literal["tools", "handoff", "end"]:
+    if state.get("handoff"):
+        return "handoff"
+    calls = state["messages"][-1].get("tool_calls") if state["messages"] else []
+    if calls and any(tc.get("function", {}).get("name") == "transfer_to_human" for tc in calls):
+        return "handoff"
+    return "tools" if calls else "end"
+
+
+def _finalize(state: AgentState) -> AgentState:
+    elapsed = int((time.perf_counter() - state["start_time"]) * 1000)
+    if state.get("handoff"):
+        msg = add_message(state["session_id"], "assistant", HANDOFF_MSG, metadata={"error": state["handoff_reason"], "prompt_version": PROMPT_VERSION, "tool_schema_version": TOOL_SCHEMA_VERSION})
+        add_metric(state["session_id"], elapsed, len(state["tool_results"]), True, 0)
+        state["final_response"] = msg
+        return state
+    from .agent import collect_product_cards
+    cards = collect_product_cards(state["tool_results"])
+    reply = state["messages"][-1].get("content", "") if state["messages"] else ""
+    msg = add_message(state["session_id"], "assistant", reply or HANDOFF_MSG, product_cards=cards, metadata={"prompt_version": PROMPT_VERSION, "tool_schema_version": TOOL_SCHEMA_VERSION, "intent": state.get("intent"), "tool_results": state["tool_results"]})
+    update_intent(state["session_id"], state.get("intent", "\u552e\u524d\u54a8\u8be2"))
+    add_metric(state["session_id"], elapsed, len(state["tool_results"]), False, len(cards))
+    state["final_response"] = msg
+    return state
+
+
+def _detect_intent(text: str) -> str:
+    t = text or ""
+    if "\u4eba\u5de5" in t: return "\u8f6c\u4eba\u5de5"
+    if any(w in t for w in ["\u591a\u5c11\u94b1","\u4ef7\u683c","\u4f18\u60e0","\u6d3b\u52a8","\u4fbf\u5b9c","\u8d35"]): return "\u4ef7\u683c/\u6d3b\u52a8\u54a8\u8be2"
+    if any(w in t for w in ["\u6df7\u6cb9","\u5e72\u76ae","\u6cb9\u76ae","\u654f\u611f","\u9002\u5408","\u63a8\u8350"]): return "\u5546\u54c1\u63a8\u8350/\u80a4\u8d28\u5efa\u8bae"
+    if any(w in t for w in ["\u8272\u53f7","\u9ec4\u4e00\u767d","\u9ec4\u4e8c\u767d"]): return "\u8272\u53f7\u5efa\u8bae"
+    return "\u552e\u524d\u54a8\u8be2"
+
+
+def build_opening_message(source_product_name: str | None = None) -> str:
+    if source_product_name: return f"\u4eb2\uff0c\u60a8\u6b63\u5728\u770b{source_product_name}\uff5e"
+    return "\u4eb2\uff0c\u6b22\u8fce\u54a8\u8be2\uff5e\u6211\u662f\u54c1\u724c\u5728\u7ebf\u7f8e\u5986\u987e\u95ee\u3002"
+
+
+def build_agent_panel(session_id: int) -> dict[str, Any]:
+    from .agent import build_agent_panel as _bp
+    return _bp(session_id)
+
+
+_graph_instance = None
+
+
+def get_graph():
+    global _graph_instance
+    if _graph_instance is None:
+        import sqlite3
+        conn = sqlite3.connect("C:/beauty_agent_data/langgraph_checkpoints.sqlite", check_same_thread=False)
+        cp = SqliteSaver(conn)
+        b = StateGraph(AgentState)
+        b.add_node("load_context", _load_context)
+        b.add_node("call_model", _call_model)
+        b.add_node("execute_tools", _execute_tools)
+        b.add_node("finalize", _finalize)
+        b.set_entry_point("load_context")
+        b.add_edge("load_context", "call_model")
+        b.add_conditional_edges("call_model", _should_continue, {"tools": "execute_tools", "handoff": "finalize", "end": "finalize"})
+        b.add_edge("execute_tools", "call_model")
+        b.set_finish_point("finalize")
+        _graph_instance = b.compile(checkpointer=cp)
+    return _graph_instance
+
+
+async def handle_user_message(session_id: int, user_message_id: int, content: str, image_url: str | None = None) -> dict[str, Any]:
+    import time
+    start = time.perf_counter()
+    session = get_session(session_id)
+    if not session:
+        raise ValueError("\u4f1a\u8bdd\u4e0d\u5b58\u5728")
+    if session["handoff_status"] == "pending" and "\u4eba\u5de5" not in (content or ""):
+        return {"handoff": True, "message": None}
+    intent = _detect_intent(content)
+    update_intent(session_id, intent)
+    if "\u4eba\u5de5" in (content or ""):
+        mark_handoff(session_id, "\u987e\u5ba2\u660e\u786e\u8981\u6c42\u8f6c\u4eba\u5de5")
+        return {"handoff": True, "message": add_message(session_id, "assistant", HANDOFF_MSG, metadata={"prompt_version": PROMPT_VERSION})}
+    initial: AgentState = {"messages": [], "session_id": session_id, "user_id": 0, "intent": intent, "tool_results": [], "product_cards": [], "handoff": False, "handoff_reason": "", "final_response": None, "start_time": start, "user_message_id": user_message_id}
+    try:
+        result = await get_graph().ainvoke(initial, {"configurable": {"thread_id": str(session_id)}})
+        return {"handoff": result.get("handoff", False), "message": result.get("final_response")}
+    except ModelUnavailable as exc:
         mark_handoff(session_id, str(exc))
         log_risk(session_id, "model_unavailable", "high", str(exc), user_message_id)
         return {"handoff": True, "message": add_message(session_id, "assistant", HANDOFF_MSG, metadata={"error": str(exc), "prompt_version": PROMPT_VERSION})}
     except Exception as exc:
-        log_risk(session_id, "agent_error", "high", str(exc), user_message_id)
-        current = get_session(session_id)
-        if current and current["handoff_status"] == "resolved":
-            msg = add_message(session_id, "assistant", "???AI ?????????????????????", metadata={"error": str(exc), "prompt_version": PROMPT_VERSION})
-            add_metric(session_id, int((time.perf_counter() - start) * 1000), 0, False, 0)
-            return {"handoff": False, "message": msg}
-        mark_handoff(session_id, "LangGraph: " + str(exc))
+        mark_handoff(session_id, f"LangGraph: {exc}")
         log_risk(session_id, "agent_error", "high", str(exc), user_message_id)
         return {"handoff": True, "message": add_message(session_id, "assistant", HANDOFF_MSG, metadata={"error": str(exc), "prompt_version": PROMPT_VERSION})}
