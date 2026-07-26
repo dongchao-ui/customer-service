@@ -279,6 +279,19 @@ def mark_handoff(session_id: int, reason: str) -> None:
             )
 
 
+def resolve_handoff(session_id: int) -> None:
+    with db() as conn:
+        now = now_iso()
+        conn.execute(
+            "UPDATE sessions SET handoff_status = 'resolved', updated_at = ? WHERE id = ? AND handoff_status = 'pending'",
+            (now, session_id),
+        )
+        conn.execute(
+            "UPDATE handoff_requests SET status = 'resolved', resolved_at = ? WHERE session_id = ? AND status = 'pending'",
+            (now, session_id),
+        )
+
+
 def add_metric(session_id: int, response_time_ms: int, tool_count: int, handoff: bool, recommended_count: int) -> None:
     with db() as conn:
         conn.execute(

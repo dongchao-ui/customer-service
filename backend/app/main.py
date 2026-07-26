@@ -26,6 +26,7 @@ from .repositories import (
     get_tool_logs,
     has_messages,
     mark_handoff,
+    resolve_handoff,
 )
 from .schemas import ConsentRequest, EmbedInitRequest, HumanReplyRequest, LoginRequest, QualityReviewRequest, SendMessageRequest
 
@@ -274,6 +275,7 @@ def admin_human_reply(session_id: int, payload: HumanReplyRequest) -> dict[str, 
             (session_id, payload.content, now_iso()),
         )
     message = add_message(session_id, "human", payload.content)
+    resolve_handoff(session_id)
     return {"message": message}
 
 
