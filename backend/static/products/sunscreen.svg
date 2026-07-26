@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
+  <rect width="640" height="480" fill="#eef5f1"/>
+  <circle cx="462" cy="126" r="62" fill="#f4c75f" opacity=".45"/>
+  <rect x="246" y="106" width="148" height="278" rx="38" fill="#fdf8e8"/>
+  <rect x="272" y="76" width="96" height="52" rx="14" fill="#74a891"/>
+  <path d="M278 236h84" stroke="#74a891" stroke-width="10" stroke-linecap="round"/>
+  <text x="320" y="278" text-anchor="middle" font-family="Arial" font-size="28" fill="#476b5e">SPF</text>
+</svg>

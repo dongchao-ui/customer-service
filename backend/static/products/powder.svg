@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
+  <rect width="640" height="480" fill="#f3f1ec"/>
+  <ellipse cx="320" cy="286" rx="150" ry="76" fill="#cdbeb1"/>
+  <rect x="210" y="188" width="220" height="112" rx="32" fill="#efe8df"/>
+  <ellipse cx="320" cy="188" rx="112" ry="44" fill="#fbf8f2"/>
+  <text x="320" y="255" text-anchor="middle" font-family="Arial" font-size="28" fill="#67584e">POWDER</text>
+</svg>

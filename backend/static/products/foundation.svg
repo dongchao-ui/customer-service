@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
+  <rect width="640" height="480" fill="#f7ece9"/>
+  <circle cx="460" cy="120" r="92" fill="#d78f84" opacity=".28"/>
+  <rect x="242" y="118" width="156" height="266" rx="30" fill="#d39b78"/>
+  <rect x="260" y="74" width="120" height="68" rx="18" fill="#2d2b2c"/>
+  <rect x="278" y="158" width="84" height="150" rx="18" fill="#f2d3bf" opacity=".8"/>
+  <text x="320" y="252" text-anchor="middle" font-family="Arial" font-size="30" fill="#4a3330">BASE</text>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
+  <rect width="640" height="480" fill="#f7efe8"/>
+  <rect x="200" y="164" width="240" height="156" rx="34" fill="#42383a"/>
+  <circle cx="270" cy="242" r="42" fill="#e7b994"/>
+  <circle cx="320" cy="242" r="42" fill="#d59b79"/>
+  <circle cx="370" cy="242" r="42" fill="#f0c2aa"/>
+  <text x="320" y="356" text-anchor="middle" font-family="Arial" font-size="26" fill="#694f45">CONCEALER</text>
+</svg>

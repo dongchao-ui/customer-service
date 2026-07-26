@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
+  <rect width="640" height="480" fill="#f3f0ea"/>
+  <ellipse cx="320" cy="254" rx="160" ry="92" fill="#d8b7ad"/>
+  <ellipse cx="320" cy="230" rx="158" ry="86" fill="#faf7f2"/>
+  <ellipse cx="320" cy="230" rx="95" ry="48" fill="#e8cfc4"/>
+  <text x="320" y="241" text-anchor="middle" font-family="Arial" font-size="32" fill="#4c3b39">CUSHION</text>
+</svg>
