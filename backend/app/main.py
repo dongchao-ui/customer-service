@@ -8,7 +8,13 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from .agent import build_agent_panel, build_opening_message, handle_user_message
+import os
+
+AGENT_BACKEND = os.getenv("AGENT_BACKEND", "default")
+if AGENT_BACKEND == "langgraph":
+    from .langgraph_agent import build_agent_panel, build_opening_message, handle_user_message
+else:
+    from .agent import build_agent_panel, build_opening_message, handle_user_message
 from .database import db, init_db, loads, now_iso, row_to_dict, rows_to_dicts
 from .repositories import (
     add_message,
