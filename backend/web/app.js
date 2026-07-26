@@ -1,4 +1,4 @@
-﻿const state = {
+const state = {
   user: null,
   session: null,
   messages: [],
@@ -149,9 +149,12 @@ function renderChat() {
         </div>
         <div class="composer">
           <label class="icon">图<input type="file" id="image" accept="image/*" /></label>
-id="draft" placeholder="${pending ? "正在与人工顾问沟通..." : "例如：混油皮黄二白想选通勤粉底"}" />
-          <button id="send" class="primary">发</button>
+          <input id="draft" ${pending ? "disabled" : ""} placeholder="${pending ? "已转人工，等待顾问回复" : "例如：混油皮黄二白想选通勤粉底"}" />
+          <button id="send" class="primary" ${pending ? "disabled" : ""}>发</button>
         </div>
+      </section>
+      ${renderPanel()}
+    </div>
   `;
 }
 

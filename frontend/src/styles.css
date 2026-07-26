@@ -647,64 +647,6 @@ button {
   text-align: center;
 }
 
-.table-row.active {
-  background: #e8f4fd;
-  border-left: 3px solid #0a7cff;
-}
-.table-row.has-new {
-  font-weight: 600;
-}
-.badge-new {
-  background: #ff4444;
-  color: white;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 8px;
-  margin-left: auto;
-}
-.handoff-messages {
-  max-height: 360px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px;
-}
-.msg-row {
-  display: flex;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  font-size: 13px;
-  align-items: baseline;
-}
-.msg-row.user {
-  background: #f0f7ff;
-}
-.msg-row.human {
-  background: #e8f8e8;
-}
-.msg-row.assistant {
-  background: #f8f8f8;
-}
-.msg-sender {
-  font-weight: 600;
-  color: #555;
-  min-width: 32px;
-  font-size: 12px;
-}
-.msg-content {
-  flex: 1;
-  color: #333;
-  line-height: 1.4;
-}
-.msg-time {
-  color: #aaa;
-  font-size: 11px;
-  min-width: 50px;
-  text-align: right;
-}
-
 @media (max-width: 1080px) {
   .app-shell {
     grid-template-columns: 1fr;
