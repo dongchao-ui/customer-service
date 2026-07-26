@@ -393,6 +393,10 @@ function ProductsView() {
 function AdminView({ activeSession, onRefreshChat }) {
   const [data, setData] = useState({ sessions: [], handoffs: [], logs: [], profiles: [], metrics: [], risks: [] });
   const [reply, setReply] = useState("");
+  const [selectedId, setSelectedId] = useState(null);
+  const [handoffMessages, setHandoffMessages] = useState([]);
+  const [newMsgSessions, setNewMsgSessions] = useState(new Set());
+  const pollRef = useRef(null);
 
   async function load() {
     const [sessions, handoffs, logs, profiles, metrics, risks] = await Promise.all([
@@ -408,13 +412,60 @@ function AdminView({ activeSession, onRefreshChat }) {
 
   useEffect(() => {
     load();
+    const id = window.setInterval(load, 5000);
+    return () => window.clearInterval(id);
   }, []);
 
+  // Poll messages for selected session
+  useEffect(() => {
+    if (selectedId === null) return;
+    async function fetchMsgs() {
+      const msgs = await api.getMessages(selectedId);
+      // Check for new messages since last poll
+      setHandoffMessages((prev) => {
+        if (prev.length > 0 && prev.length < msgs.length) {
+          // New message arrived while viewing
+        }
+        return msgs;
+      });
+    }
+    fetchMsgs();
+    const id = window.setInterval(fetchMsgs, 3000);
+    return () => window.clearInterval(id);
+  }, [selectedId]);
+
+  // Track new messages for each session
+  useEffect(() => {
+    const counts = {};
+    data.handoffs.forEach((h) => { counts[h.session_id] = 0; });
+    // Count messages per session
+    const unread = new Set();
+    data.handoffs.forEach((h) => {
+      if (h.session_id !== selectedId && h.status === "pending") {
+        unread.add(h.session_id);
+      }
+    });
+    setNewMsgSessions(unread);
+  }, [data.handoffs, selectedId]);
+
+  async function selectSession(sessionId) {
+    setSelectedId(sessionId);
+    setNewMsgSessions((prev) => {
+      const next = new Set(prev);
+      next.delete(sessionId);
+      return next;
+    });
+    const msgs = await api.getMessages(sessionId);
+    setHandoffMessages(msgs);
+  }
+
   async function sendHumanReply() {
-    if (!reply.trim()) return;
-    await api.sendHumanReply(activeSession.id, reply.trim());
+    if (!reply.trim() || selectedId === null) return;
+    await api.sendHumanReply(selectedId, reply.trim());
     setReply("");
-    await Promise.all([load(), onRefreshChat()]);
+    const [msgs, _] = await Promise.all([api.getMessages(selectedId), load()]);
+    setHandoffMessages(msgs);
+    onRefreshChat();
   }
 
   return (
@@ -422,58 +473,83 @@ function AdminView({ activeSession, onRefreshChat }) {
       <div className="page-panel">
         <header className="page-title">
           <div>
-            <span className="eyebrow">客服工作台</span>
-            <h1>转人工会话</h1>
+            <span className="eyebrow">?????</span>
+            <h1>????? ({data.handoffs.filter((h) => h.status === "pending").length})</h1>
           </div>
-          <button className="secondary-button" onClick={load}>刷新</button>
+          <button className="secondary-button" onClick={load}>??</button>
         </header>
         <div className="table-list">
           {data.handoffs.map((item) => (
-            <div className="table-row" key={item.id}>
-              <b>会话 #{item.session_id}</b>
+            <div
+              className={"table-row" + (item.session_id === selectedId ? " active" : "") + (newMsgSessions.has(item.session_id) ? " has-new" : "")}
+              key={item.id}
+              onClick={() => selectSession(item.session_id)}
+              style={{ cursor: "pointer" }}
+            >
+              <b>?? #{item.session_id}</b>
               <span>{item.phone}</span>
               <small>{item.reason}</small>
+              {newMsgSessions.has(item.session_id) && <span className="badge-new">???</span>}
             </div>
           ))}
-          {data.handoffs.length === 0 && <div className="empty">暂无转人工会话</div>}
-        </div>
-        <div className="human-reply-box">
-          <label>给当前顾客发送人工回复</label>
-          <textarea value={reply} onChange={(event) => setReply(event.target.value)} placeholder="输入人工回复内容" />
-          <button className="primary-button" onClick={sendHumanReply}>发送人工回复</button>
+          {data.handoffs.length === 0 && <div className="empty">???????</div>}
         </div>
       </div>
+
+      {selectedId !== null && (
+        <div className="page-panel">
+          <header className="page-title">
+            <div>
+              <span className="eyebrow">?? #{selectedId}</span>
+              <h1>????</h1>
+            </div>
+          </header>
+          <div className="handoff-messages">
+            {handoffMessages.map((msg) => (
+              <div className={"msg-row " + msg.sender_type} key={msg.id}>
+                <span className="msg-sender">{msg.sender_type === "user" ? "??" : msg.sender_type === "human" ? "??" : "AI"}</span>
+                <span className="msg-content">{msg.content}</span>
+                <span className="msg-time">{msg.created_at ? msg.created_at.slice(11, 19) : ""}</span>
+              </div>
+            ))}
+            {handoffMessages.length === 0 && <div className="empty">????</div>}
+          </div>
+          <div className="human-reply-box">
+            <label>????</label>
+            <textarea value={reply} onChange={(event) => setReply(event.target.value)} placeholder="????????" />
+            <button className="primary-button" onClick={sendHumanReply}>??????</button>
+          </div>
+        </div>
+      )}
+
+      {selectedId === null && (
+        <div className="page-panel">
+          <header className="page-title">
+            <div>
+              <span className="eyebrow">??</span>
+              <h1>??????</h1>
+            </div>
+          </header>
+          <div className="empty">??????????????????</div>
+        </div>
+      )}
 
       <div className="page-panel">
         <header className="page-title">
           <div>
-            <span className="eyebrow">运营后台</span>
-            <h1>日志与指标</h1>
+            <span className="eyebrow">????</span>
+            <h1>?????</h1>
           </div>
           <ClipboardList size={22} />
         </header>
         <MetricStrip metrics={data.metrics} sessions={data.sessions} risks={data.risks} />
         <div className="admin-columns">
-          <MiniList title="工具调用" items={data.logs} render={(item) => `${toolLabel(item.tool_name)} · ${item.summary}`} />
-          <MiniList title="用户画像" items={data.profiles} render={(item) => `${item.phone} · ${item.profile_key}：${item.profile_value}`} />
-          <MiniList title="风险事件" items={data.risks} render={(item) => `${item.severity} · ${item.description}`} />
+          <MiniList title="????" items={data.logs} render={(item) => toolLabel(item.tool_name) + " ? " + item.summary} />
+          <MiniList title="????" items={data.profiles} render={(item) => item.phone + " ? " + item.profile_key + "?" + item.profile_value} />
+          <MiniList title="????" items={data.risks} render={(item) => item.severity + " ? " + item.description} />
         </div>
       </div>
     </section>
-  );
-}
-
-function MetricStrip({ metrics, sessions, risks }) {
-  const avg = metrics.length
-    ? Math.round(metrics.reduce((sum, item) => sum + (item.response_time_ms || 0), 0) / metrics.length)
-    : 0;
-  return (
-    <div className="metric-strip">
-      <div><b>{sessions.length}</b><span>会话</span></div>
-      <div><b>{avg}ms</b><span>平均响应</span></div>
-      <div><b>{metrics.filter((item) => item.handoff_triggered).length}</b><span>转人工</span></div>
-      <div><b>{risks.length}</b><span>风险事件</span></div>
-    </div>
   );
 }
 
