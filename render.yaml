@@ -1,0 +1,16 @@
+﻿services:
+  - type: web
+    name: beauty-agent
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port \
+    envVars:
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: DEEPSEEK_MODEL
+        value: deepseek-v4-flash
+      - key: BEAUTY_AGENT_DATA_DIR
+        value: /data
+      - key: PYTHON_VERSION
+        value: 3.12.0
